@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { modules } from './modules/index.js';
 import { errorHandler } from './core/http.js';
-import { isStripeConfigured } from './config.js';
+import { config, isStripeConfigured } from './config.js';
 import { logger } from './core/logger.js';
 import { attachUser, requireAdmin, requireClient } from './core/auth/middleware.js';
 
@@ -17,6 +17,13 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
  */
 export function createApp(): Express {
   const app = express();
+
+  // Behind a reverse proxy (Render, nginx, a load balancer) trust the first
+  // proxy hop so req.protocol reflects X-Forwarded-Proto (https) and Secure
+  // session cookies are set correctly.
+  if (config.env === 'production') {
+    app.set('trust proxy', 1);
+  }
 
   // Resolve session -> req.user on every request before routes run.
   app.use(attachUser);

@@ -73,6 +73,62 @@ The app boots without Stripe keys or a live database for the parts that don't
 need them (`/health`, the dashboard shell, tests) — payment routes return a
 clear `503` until `STRIPE_SECRET_KEY` is set.
 
+## Deploying (public URL, reachable from anywhere)
+
+The app is built to run as a **single server**: Express serves the compiled
+React SPA and the API on one port, and applies database migrations on startup.
+Pick one of the two paths below.
+
+### Option A — Render (managed, no server to maintain)
+
+A [`render.yaml`](./render.yaml) blueprint is included.
+
+1. Push this repo to GitHub (done).
+2. In Render: **New → Blueprint**, connect this repo. Render reads `render.yaml`
+   and provisions a Docker web service **plus a managed Postgres** database,
+   wiring `DATABASE_URL` automatically.
+3. When prompted, fill the secrets: `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`
+   (and `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` when you're ready).
+4. Deploy. You get a public `https://<name>.onrender.com` URL. Migrations run
+   on boot; the admin login is seeded on first deploy.
+5. After the first deploy, set `SEED_ON_START` to `false` in the dashboard.
+
+### Option B — Your own server / VPS (Docker Compose)
+
+For a Linux box you control (DigitalOcean, Hetzner, etc.). Runs the app **and**
+Postgres together:
+
+```bash
+git clone https://github.com/softwiredweb/hello-world.git
+cd hello-world && git checkout claude/wordpress-billing-manager-o2pgaj
+
+cp .env.production.example .env      # set a strong POSTGRES_PASSWORD + admin creds
+docker compose up -d --build         # app on :3000, Postgres alongside
+```
+
+The app now listens on port 3000. For a domain + automatic HTTPS, put a reverse
+proxy in front — [Caddy](https://caddyserver.com) is the least effort:
+
+```
+yourdomain.com {
+    reverse_proxy localhost:3000
+}
+```
+
+After the first boot, set `SEED_ON_START=false` in `.env` and
+`docker compose up -d` again.
+
+### Stripe in production
+
+Point a Stripe webhook at `https://<your-domain>/api/webhooks/stripe`
+(Dashboard → Developers → Webhooks), and set `STRIPE_WEBHOOK_SECRET` to that
+endpoint's signing secret. The app verifies signatures and reconciles
+invoice/subscription status automatically.
+
+> **Migrations:** the container runs `prisma migrate deploy` on start, applying
+> the committed migrations in `prisma/migrations/`. Generate new ones during
+> development with `npm run prisma:migrate`.
+
 ## Scripts
 
 | Script | Purpose |
