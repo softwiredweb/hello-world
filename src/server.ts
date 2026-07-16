@@ -50,8 +50,21 @@ export function createApp(): Express {
     app.use(`/api/${mod.basePath}`, ...chain, mod.router);
   }
 
-  // Static portal pages. `extensions: ['html']` serves /login from login.html.
-  app.use('/', express.static(join(__dirname, '..', 'public'), { extensions: ['html'] }));
+  // Serve the built React SPA (web/dist) and fall back to index.html for
+  // client-side routes so deep links like /portal work on refresh. In dev the
+  // SPA is served by Vite (npm --prefix web run dev) which proxies /api here.
+  const webDist = join(__dirname, '..', 'web', 'dist');
+  app.use(express.static(webDist));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path === '/health') return next();
+    res.sendFile(join(webDist, 'index.html'), (err) => {
+      if (err) {
+        res
+          .status(503)
+          .send('Web app not built. Run: npm --prefix web install && npm --prefix web run build');
+      }
+    });
+  });
 
   app.use(errorHandler);
   return app;

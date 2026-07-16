@@ -26,12 +26,12 @@ copies the set-password link and sends it however they like).
 ## Stack
 
 - **Node + TypeScript** — one language across API and business logic
-- **Express** — HTTP API + serves the dashboard
+- **Express** — HTTP API; also serves the built web app in production
 - **Prisma + PostgreSQL** — typed data access and migrations
 - **Stripe** — recurring subscriptions, charging, and webhooks
 - **Zod** — request validation
 - **Vitest** — tests
-- Zero-build **vanilla dashboard** at `/`
+- **React + Vite + TypeScript** single-page web app in `web/` (admin console + client portal)
 
 ## Quick start
 
@@ -48,14 +48,23 @@ npm run prisma:migrate      # or: npx prisma db push
 # 4. Seed an admin login (+ sample data)
 npm run db:seed             # prints the seeded admin/client credentials
 
-# 5. Run
-npm run dev                 # http://localhost:3000
+# 5. Install the web app
+npm run web:install
+
+# 6a. Development — two servers, hot reload
+npm run dev                 # API on http://localhost:3000
+npm run web:dev             # web app on http://localhost:5173 (proxies /api → :3000)
+
+# 6b. Production — one server
+npm run web:build           # builds web/ → web/dist
+npm run build && npm start  # Express serves the SPA + API on :3000
 ```
 
-After seeding, sign in at `http://localhost:3000/login`:
+In development, open **http://localhost:5173**. In production, everything is
+served from **http://localhost:3000**. Sign in with:
 
-- **Admin:** `admin@softwired.com` / `changeme123` → lands on the admin console
-- **Client:** `sample@client.com` / `client1234` → lands on the client portal
+- **Admin:** `admin@softwired.com` / `changeme123` → admin console
+- **Client:** `sample@client.com` / `client1234` → client portal
 
 Override the seeded admin with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
 **Change these before deploying.**
@@ -104,9 +113,19 @@ src/
     payments/           Stripe webhook receiver (status reconciliation)
     portal/             client-scoped account/subscription/invoice views
     reporting/          MRR/ARR, outstanding revenue, per-plan breakdown
-public/                 static portal pages (login, admin, client, invite)
 prisma/schema.prisma    data model
-tests/                  Vitest tests
+tests/                  Vitest tests (backend)
+
+web/                    React + Vite single-page app
+  src/
+    App.tsx             routes (login, admin console, client portal)
+    auth/AuthContext     session state (me / login / logout)
+    components/          TopBar, ProtectedRoute, shared UI
+    lib/                 api client, types, formatting, useAsync hook
+    pages/
+      Login, AcceptInvite
+      admin/            Dashboard, Clients, Plans, Subscriptions, Invoices
+      portal/           client account management
 ```
 
 Money is stored and computed as **integer cents** everywhere to avoid
