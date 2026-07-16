@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>My Account · WP Billing</title>
+    <link rel="stylesheet" href="/shared.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>My Account</h1>
+      <div class="spacer"></div>
+      <span class="who" id="who"></span>
+      <button class="ghost small" onclick="logout()">Sign out</button>
+    </header>
+
+    <main>
+      <div id="err" class="notice err" style="display: none"></div>
+
+      <section>
+        <h2>Account</h2>
+        <div class="panel" id="account">Loading…</div>
+      </section>
+
+      <section>
+        <h2>My subscriptions</h2>
+        <table>
+          <thead><tr><th>Plan</th><th>Amount</th><th>Renews</th><th>Status</th></tr></thead>
+          <tbody id="subs"><tr><td class="empty" colspan="4">Loading…</td></tr></tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>Invoices</h2>
+        <table>
+          <thead><tr><th>Number</th><th>Date</th><th>Total</th><th>Status</th></tr></thead>
+          <tbody id="invoices"><tr><td class="empty" colspan="4">Loading…</td></tr></tbody>
+        </table>
+      </section>
+    </main>
+
+    <script src="/shared.js"></script>
+    <script>
+      const err = document.getElementById('err');
+      function showErr(m) {
+        err.textContent = m;
+        err.style.display = 'block';
+      }
+
+      async function manageBilling() {
+        try {
+          const { url } = await api('/portal/billing-portal', { method: 'POST' });
+          location.href = url;
+        } catch (ex) {
+          showErr(ex.message);
+        }
+      }
+
+      async function load() {
+        const me = await requireRole('CLIENT');
+        document.getElementById('who').textContent = me.email;
+
+        const account = await api('/portal/account');
+        document.getElementById('account').innerHTML = `
+          <div class="row">
+            <div class="field"><label>Name</label><div>${esc(account.name)}</div></div>
+            <div class="field"><label>Company</label><div>${esc(account.companyName || '—')}</div></div>
+            <div class="field"><label>Email</label><div>${esc(account.email)}</div></div>
+            <div class="field"><label>Status</label><div>${statusPill(account.status)}</div></div>
+          </div>
+          <div style="margin-top:12px">
+            ${
+              account.billingConnected
+                ? '<button onclick="manageBilling()">Manage billing &amp; payment method</button>'
+                : '<span class="pill">Billing not set up yet — contact support</span>'
+            }
+          </div>`;
+
+        const subs = await api('/portal/subscriptions');
+        document.getElementById('subs').innerHTML = subs.length
+          ? subs
+              .map(
+                (s) =>
+                  `<tr><td>${esc(s.plan.name)}</td><td>${money(s.plan.amountCents, s.plan.currency)}</td>` +
+                  `<td>${s.currentPeriodEnd ? new Date(s.currentPeriodEnd).toLocaleDateString() : '—'}</td>` +
+                  `<td>${statusPill(s.status)}</td></tr>`,
+              )
+              .join('')
+          : '<tr><td class="empty" colspan="4">No subscriptions.</td></tr>';
+
+        const invoices = await api('/portal/invoices');
+        document.getElementById('invoices').innerHTML = invoices.length
+          ? invoices
+              .map(
+                (i) =>
+                  `<tr><td><code>${esc(i.number)}</code></td>` +
+                  `<td>${new Date(i.issueDate).toLocaleDateString()}</td>` +
+                  `<td>${money(i.totalCents, i.currency)}</td><td>${statusPill(i.status)}</td></tr>`,
+              )
+              .join('')
+          : '<tr><td class="empty" colspan="4">No invoices yet.</td></tr>';
+      }
+
+      load().catch((ex) => showErr(ex.message || 'Failed to load account.'));
+    </script>
+  </body>
+</html>

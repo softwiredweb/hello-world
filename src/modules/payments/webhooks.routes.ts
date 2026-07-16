@@ -1,4 +1,4 @@
-import { Router, raw } from 'express';
+import { Router } from 'express';
 import type Stripe from 'stripe';
 import { prisma } from '../../db.js';
 import { logger } from '../../core/logger.js';
@@ -14,9 +14,10 @@ export const webhooksRouter = Router();
  * Events are recorded in WebhookEvent for idempotency — a redelivered event id
  * is acknowledged but not reprocessed.
  */
+// Raw body parsing is applied by the module (bodyParser: 'raw') so Stripe
+// signature verification sees the unmodified payload.
 webhooksRouter.post(
   '/stripe',
-  raw({ type: 'application/json' }),
   asyncHandler(async (req, res) => {
     const signature = req.header('stripe-signature') ?? '';
     let event: Stripe.Event;

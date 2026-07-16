@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../db.js';
@@ -76,5 +77,46 @@ clientsRouter.post(
       data: { stripeCustomerId },
     });
     res.json(updated);
+  }),
+);
+
+/**
+ * Create (or re-issue) a portal login invite for a client. Returns a
+ * set-password link the admin can send to the client. No email service is
+ * required — copy the link and send it however you like.
+ */
+clientsRouter.post(
+  '/:id/invite',
+  asyncHandler(async (req, res) => {
+    const client = await prisma.client.findUnique({
+      where: { id: req.params.id },
+      include: { user: true },
+    });
+    if (!client) throw notFound('Client not found');
+
+    const token = randomBytes(24).toString('hex');
+    const inviteExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+
+    if (client.user) {
+      await prisma.user.update({
+        where: { id: client.user.id },
+        data: { inviteToken: token, inviteExpiresAt },
+      });
+    } else {
+      await prisma.user.create({
+        data: {
+          email: client.email.toLowerCase(),
+          role: 'CLIENT',
+          clientId: client.id,
+          inviteToken: token,
+          inviteExpiresAt,
+        },
+      });
+    }
+
+    res.status(201).json({
+      inviteUrl: `/accept-invite?token=${token}`,
+      expiresAt: inviteExpiresAt,
+    });
   }),
 );

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Set your password · WP Billing</title>
+    <link rel="stylesheet" href="/shared.css" />
+  </head>
+  <body>
+    <div class="auth-wrap">
+      <div class="panel auth-card">
+        <h1>Welcome</h1>
+        <div class="sub">Set a password to activate your account</div>
+        <div id="err" class="notice err" style="display: none"></div>
+        <form id="form">
+          <div class="field">
+            <label for="password">New password</label>
+            <input id="password" type="password" autocomplete="new-password" minlength="8" required />
+          </div>
+          <div class="field">
+            <label for="confirm">Confirm password</label>
+            <input id="confirm" type="password" autocomplete="new-password" minlength="8" required />
+          </div>
+          <button type="submit" style="width: 100%">Activate account</button>
+        </form>
+      </div>
+    </div>
+
+    <script src="/shared.js"></script>
+    <script>
+      const err = document.getElementById('err');
+      const token = new URLSearchParams(location.search).get('token');
+      if (!token) {
+        err.textContent = 'Missing invite token.';
+        err.style.display = 'block';
+      }
+
+      document.getElementById('form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        err.style.display = 'none';
+        const password = document.getElementById('password').value;
+        if (password !== document.getElementById('confirm').value) {
+          err.textContent = 'Passwords do not match.';
+          err.style.display = 'block';
+          return;
+        }
+        try {
+          await api('/auth/accept-invite', {
+            method: 'POST',
+            redirectOn401: false,
+            body: { token, password },
+          });
+          location.href = '/portal';
+        } catch (ex) {
+          err.textContent = ex.message || 'Could not set password.';
+          err.style.display = 'block';
+        }
+      });
+    </script>
+  </body>
+</html>

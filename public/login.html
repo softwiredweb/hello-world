@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in · WP Billing</title>
+    <link rel="stylesheet" href="/shared.css" />
+  </head>
+  <body>
+    <div class="auth-wrap">
+      <div class="panel auth-card">
+        <h1>WordPress Billing</h1>
+        <div class="sub">Sign in to your account</div>
+        <div id="err" class="notice err" style="display: none"></div>
+        <form id="form">
+          <div class="field">
+            <label for="email">Email</label>
+            <input id="email" type="email" autocomplete="username" required />
+          </div>
+          <div class="field">
+            <label for="password">Password</label>
+            <input id="password" type="password" autocomplete="current-password" required />
+          </div>
+          <button type="submit" style="width: 100%">Sign in</button>
+        </form>
+      </div>
+    </div>
+
+    <script src="/shared.js"></script>
+    <script>
+      const err = document.getElementById('err');
+
+      // If already logged in, go to the right home.
+      api('/auth/me', { redirectOn401: false })
+        .then((me) => {
+          if (me && me.role) location.href = me.role === 'ADMIN' ? '/' : '/portal';
+        })
+        .catch(() => {});
+
+      document.getElementById('form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        err.style.display = 'none';
+        try {
+          const me = await api('/auth/login', {
+            method: 'POST',
+            redirectOn401: false,
+            body: {
+              email: document.getElementById('email').value,
+              password: document.getElementById('password').value,
+            },
+          });
+          location.href = me.role === 'ADMIN' ? '/' : '/portal';
+        } catch (ex) {
+          err.textContent = ex.message || 'Sign in failed';
+          err.style.display = 'block';
+        }
+      });
+    </script>
+  </body>
+</html>

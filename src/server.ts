@@ -1,44 +1,57 @@
-import express, { type Express } from 'express';
+import express, { type Express, type RequestHandler } from 'express';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { modules } from './modules/index.js';
 import { errorHandler } from './core/http.js';
 import { isStripeConfigured } from './config.js';
 import { logger } from './core/logger.js';
+import { attachUser, requireAdmin, requireClient } from './core/auth/middleware.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**
- * Build the Express app: mounts every feature module's router under /api and
- * serves the static dashboard. Kept separate from `index.ts` so tests can
- * import the app without starting a listener.
+ * Build the Express app: mounts every feature module's router under /api with
+ * the body parser and access control it declares, and serves the static
+ * portal pages. Kept separate from `index.ts` so tests can import the app
+ * without starting a listener.
  */
 export function createApp(): Express {
   const app = express();
 
-  // NOTE: the JSON parser is applied per-router (below) rather than globally,
-  // because the Stripe webhook route needs the raw body for signature checks.
-  const jsonBody = express.json();
+  // Resolve session -> req.user on every request before routes run.
+  app.use(attachUser);
 
   app.get('/health', (_req, res) => {
     res.json({
       status: 'ok',
       stripe: isStripeConfigured() ? 'configured' : 'not-configured',
-      modules: modules.map((m) => ({ name: m.name, basePath: m.basePath, desc: m.description })),
+      modules: modules.map((m) => ({
+        name: m.name,
+        basePath: m.basePath,
+        access: m.access ?? 'admin',
+        desc: m.description,
+      })),
     });
   });
 
   for (const mod of modules) {
-    // Webhook module manages its own raw body parsing; everything else is JSON.
-    if (mod.name === 'payments') {
-      app.use(`/api/${mod.basePath}`, mod.router);
-    } else {
-      app.use(`/api/${mod.basePath}`, jsonBody, mod.router);
-    }
+    const chain: RequestHandler[] = [];
+
+    // Body parsing.
+    const body = mod.bodyParser ?? 'json';
+    if (body === 'json') chain.push(express.json());
+    else if (body === 'raw') chain.push(express.raw({ type: 'application/json' }));
+
+    // Access control.
+    const access = mod.access ?? 'admin';
+    if (access === 'admin') chain.push(requireAdmin);
+    else if (access === 'client') chain.push(requireClient);
+
+    app.use(`/api/${mod.basePath}`, ...chain, mod.router);
   }
 
-  // Static dashboard.
-  app.use('/', express.static(join(__dirname, '..', 'public')));
+  // Static portal pages. `extensions: ['html']` serves /login from login.html.
+  app.use('/', express.static(join(__dirname, '..', 'public'), { extensions: ['html'] }));
 
   app.use(errorHandler);
   return app;

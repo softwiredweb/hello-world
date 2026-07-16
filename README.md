@@ -2,10 +2,26 @@
 
 A client billing manager for recurring WordPress support subscriptions. Track
 clients, define support plans, run monthly billing through **Stripe**, and
-report on revenue — built as a set of drop-in **feature modules** so new
-tracking and reporting capabilities can be added without touching the core.
+report on revenue — with a two-sided portal: an **admin console** for the
+agency and a **client-facing account portal**. Built as a set of drop-in
+**feature modules** so new tracking and reporting capabilities can be added
+without touching the core.
 
 > Built by Softwired.
+
+## The two interfaces
+
+| | URL | Who | What |
+| --- | --- | --- | --- |
+| **Admin console** | `/` | Agency (ADMIN) | Manage clients, plans, subscriptions, invoices, reporting; invite clients; run monthly billing. |
+| **Client portal** | `/portal` | Client (CLIENT) | View their account, subscriptions, and invoices; manage cards & cancellation via Stripe's hosted portal. |
+| **Sign in** | `/login` | Everyone | Email + password; redirects to the right home by role. |
+
+Authentication is email + password (scrypt-hashed) with server-side sessions
+in an httpOnly cookie. Every client-portal route is scoped to the logged-in
+client's own `clientId`, so a client can only ever see their own data. Clients
+are onboarded via an **invite link** (no email service required — the admin
+copies the set-password link and sends it however they like).
 
 ## Stack
 
@@ -29,12 +45,20 @@ cp .env.example .env        # then fill in DATABASE_URL and Stripe keys
 # 3. Create the database schema
 npm run prisma:migrate      # or: npx prisma db push
 
-# 4. (optional) Seed sample data
-npm run db:seed
+# 4. Seed an admin login (+ sample data)
+npm run db:seed             # prints the seeded admin/client credentials
 
 # 5. Run
-npm run dev                 # http://localhost:3000  (dashboard + API)
+npm run dev                 # http://localhost:3000
 ```
+
+After seeding, sign in at `http://localhost:3000/login`:
+
+- **Admin:** `admin@softwired.com` / `changeme123` → lands on the admin console
+- **Client:** `sample@client.com` / `client1234` → lands on the client portal
+
+Override the seeded admin with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
+**Change these before deploying.**
 
 The app boots without Stripe keys or a live database for the parts that don't
 need them (`/health`, the dashboard shell, tests) — payment routes return a
@@ -68,16 +92,19 @@ src/
     http.ts             async handler + error middleware + HttpError
     money.ts            cents math: tax, proration, formatting
     logger.ts           structured logger
+  core/auth/            password hashing, sessions, access-control middleware
   modules/
     index.ts            the module registry — add features here
-    clients/            client CRUD + Stripe customer sync
+    auth/               login, logout, session identity, invite acceptance
+    clients/            client CRUD + Stripe customer sync + portal invites
     plans/              billable plans + Stripe price sync
     subscriptions/      client↔plan links + live Stripe subscriptions
     billing/            invoice generation + monthly billing run
       billing.logic.ts  pure, unit-tested billing math
     payments/           Stripe webhook receiver (status reconciliation)
+    portal/             client-scoped account/subscription/invoice views
     reporting/          MRR/ARR, outstanding revenue, per-plan breakdown
-public/index.html       dashboard
+public/                 static portal pages (login, admin, client, invite)
 prisma/schema.prisma    data model
 tests/                  Vitest tests
 ```
@@ -87,22 +114,34 @@ floating-point rounding errors.
 
 ## API overview
 
-| Method & path | Description |
-| --- | --- |
-| `GET /health` | Status + registered modules |
-| `GET/POST /api/clients` | List / create clients |
-| `PATCH /api/clients/:id` | Update a client |
-| `POST /api/clients/:id/sync-stripe` | Create/link the Stripe customer |
-| `GET/POST /api/plans` | List / create plans |
-| `POST /api/plans/:id/sync-stripe` | Create the Stripe price |
-| `GET/POST /api/subscriptions` | List / create subscriptions (`syncStripe: true` to go live) |
-| `POST /api/subscriptions/:id/cancel` | Cancel a subscription |
-| `GET /api/billing/invoices` | List invoices (`?clientId=`) |
-| `POST /api/billing/invoices/generate` | Draft an invoice for one client |
-| `POST /api/billing/run-monthly` | Run billing for all active clients |
-| `POST /api/webhooks/stripe` | Stripe webhook endpoint |
-| `GET /api/reports/summary` | MRR, ARR, collected, outstanding |
-| `GET /api/reports/by-plan` | Revenue grouped by plan |
+Access column: 🌐 public · 🔒 admin · 👤 client (scoped to their own account).
+
+| Method & path | Access | Description |
+| --- | --- | --- |
+| `GET /health` | 🌐 | Status + registered modules |
+| `POST /api/auth/login` · `/logout` | 🌐 | Sign in / out |
+| `GET /api/auth/me` | 🌐 | Current user (used by the front-end to gate pages) |
+| `POST /api/auth/accept-invite` | 🌐 | Set a password from an invite token |
+| `GET/POST /api/clients` | 🔒 | List / create clients |
+| `PATCH /api/clients/:id` | 🔒 | Update a client |
+| `POST /api/clients/:id/sync-stripe` | 🔒 | Create/link the Stripe customer |
+| `POST /api/clients/:id/invite` | 🔒 | Issue a portal login invite link |
+| `GET/POST /api/plans` | 🔒 | List / create plans |
+| `POST /api/plans/:id/sync-stripe` | 🔒 | Create the Stripe price |
+| `GET/POST /api/subscriptions` | 🔒 | List / create (`syncStripe: true` to go live) |
+| `POST /api/subscriptions/:id/cancel` | 🔒 | Cancel a subscription |
+| `GET /api/billing/invoices` | 🔒 | List invoices (`?clientId=`) |
+| `POST /api/billing/invoices/generate` | 🔒 | Draft an invoice for one client |
+| `POST /api/billing/run-monthly` | 🔒 | Run billing for all active clients |
+| `GET /api/reports/summary` · `/by-plan` | 🔒 | MRR/ARR, outstanding, per-plan revenue |
+| `POST /api/webhooks/stripe` | 🌐 | Stripe webhook (verified by signature) |
+| `GET /api/portal/account` | 👤 | The client's own account |
+| `GET /api/portal/subscriptions` · `/invoices` | 👤 | The client's own subscriptions / invoices |
+| `POST /api/portal/billing-portal` | 👤 | Start a Stripe Customer Portal session |
+
+Access is declared per module (`access: 'public' | 'admin' | 'client'`) and
+enforced centrally in `src/server.ts` — a new module is protected by the
+level it declares, with no per-route wiring.
 
 ## Billing flow with Stripe
 
@@ -133,6 +172,7 @@ time-tracking feature:
    export const timeTrackingModule: FeatureModule = {
      name: 'timetracking',
      basePath: 'time',
+     access: 'admin', // 'public' | 'admin' | 'client'
      description: 'Log billable hours against clients.',
      router: timeRouter,
    };

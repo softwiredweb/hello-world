@@ -63,6 +63,22 @@ export async function createSubscription(params: {
   });
 }
 
+/**
+ * Create a Stripe hosted Customer Portal session and return its URL. The
+ * client is redirected here to manage payment methods, view invoices, and
+ * cancel — all handled securely by Stripe (no card data touches this app).
+ */
+export async function createBillingPortalSession(params: {
+  customerId: string;
+  returnUrl: string;
+}): Promise<string> {
+  const session = await stripe().billingPortal.sessions.create({
+    customer: params.customerId,
+    return_url: params.returnUrl,
+  });
+  return session.url;
+}
+
 /** Verify and parse a webhook payload using the signing secret. */
 export function constructWebhookEvent(payload: Buffer, signature: string): Stripe.Event {
   if (!config.stripe.webhookSecret) {

@@ -23,8 +23,46 @@ model Client {
   subscriptions    Subscription[]
   invoices         Invoice[]
   payments         Payment[]
+  /// Portal login for this client, if one has been invited.
+  user             User?
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
+}
+
+/// A portal login. Decoupled from Client so admins (agency staff) and clients
+/// share one auth mechanism. CLIENT users are linked to their Client record.
+model User {
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  role               Role      @default(CLIENT)
+  /// scrypt hash "salt:hash"; null until an invited user sets a password.
+  passwordHash       String?
+  /// One-time token for the set-password invite flow.
+  inviteToken        String?   @unique
+  inviteExpiresAt    DateTime?
+  /// Set for CLIENT users — the Client this login manages.
+  client             Client?   @relation(fields: [clientId], references: [id])
+  clientId           String?   @unique
+  sessions           Session[]
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+enum Role {
+  ADMIN
+  CLIENT
+}
+
+/// Server-side session; the random token lives in an httpOnly cookie.
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 enum ClientStatus {
