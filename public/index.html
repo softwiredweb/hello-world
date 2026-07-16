@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WP Billing Manager</title>
+    <style>
+      :root {
+        --bg: #0f172a;
+        --panel: #1e293b;
+        --panel-2: #273449;
+        --text: #e2e8f0;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+        --border: #334155;
+        --good: #4ade80;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+      }
+      header {
+        padding: 20px 28px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+      }
+      header h1 { font-size: 18px; margin: 0; }
+      header span { color: var(--muted); font-size: 13px; }
+      main { padding: 24px 28px; max-width: 1100px; margin: 0 auto; }
+      .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 18px;
+      }
+      .card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+      .card .value { font-size: 26px; font-weight: 650; margin-top: 6px; }
+      section { margin-top: 32px; }
+      section h2 { font-size: 15px; color: var(--muted); font-weight: 600; margin-bottom: 12px; }
+      table { width: 100%; border-collapse: collapse; font-size: 14px; }
+      th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+      th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; }
+      .pill { padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--panel-2); }
+      .empty { color: var(--muted); padding: 12px; }
+      code { background: var(--panel-2); padding: 1px 6px; border-radius: 5px; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>WordPress Billing Manager</h1>
+      <span id="stripe-status">connecting…</span>
+    </header>
+    <main>
+      <section>
+        <div class="cards" id="metrics"></div>
+      </section>
+
+      <section>
+        <h2>Clients</h2>
+        <table>
+          <thead><tr><th>Name</th><th>Company</th><th>Email</th><th>Status</th></tr></thead>
+          <tbody id="clients"><tr><td class="empty" colspan="4">Loading…</td></tr></tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>Active subscriptions</h2>
+        <table>
+          <thead><tr><th>Client</th><th>Plan</th><th>Amount</th><th>Status</th></tr></thead>
+          <tbody id="subs"><tr><td class="empty" colspan="4">Loading…</td></tr></tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>Recent invoices</h2>
+        <table>
+          <thead><tr><th>Number</th><th>Client</th><th>Total</th><th>Status</th></tr></thead>
+          <tbody id="invoices"><tr><td class="empty" colspan="4">Loading…</td></tr></tbody>
+        </table>
+      </section>
+    </main>
+
+    <script>
+      const money = (cents, currency = 'usd') =>
+        new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase() }).format(
+          (cents || 0) / 100,
+        );
+
+      async function get(path) {
+        const res = await fetch(path);
+        if (!res.ok) throw new Error(`${path} -> ${res.status}`);
+        return res.json();
+      }
+
+      function row(cells) {
+        return '<tr>' + cells.map((c) => `<td>${c}</td>`).join('') + '</tr>';
+      }
+      function pill(text) {
+        return `<span class="pill">${text}</span>`;
+      }
+
+      async function load() {
+        try {
+          const health = await get('/health');
+          document.getElementById('stripe-status').textContent =
+            health.stripe === 'configured' ? 'Stripe connected' : 'Stripe not configured';
+        } catch {}
+
+        try {
+          const m = await get('/api/reports/summary');
+          document.getElementById('metrics').innerHTML = [
+            ['MRR', money(m.mrrCents)],
+            ['ARR', money(m.arrCents)],
+            ['Active clients', m.activeClients],
+            ['Active subs', m.activeSubscriptions],
+            ['Collected', money(m.collectedCents)],
+            ['Outstanding', money(m.outstandingCents)],
+          ]
+            .map(
+              ([label, value]) =>
+                `<div class="card"><div class="label">${label}</div><div class="value">${value}</div></div>`,
+            )
+            .join('');
+        } catch (e) {
+          document.getElementById('metrics').innerHTML =
+            '<div class="card"><div class="label">Metrics unavailable</div><div class="value">—</div><div class="label">Is the database running?</div></div>';
+        }
+
+        try {
+          const clients = await get('/api/clients');
+          document.getElementById('clients').innerHTML = clients.length
+            ? clients
+                .map((c) => row([c.name, c.companyName || '—', c.email, pill(c.status)]))
+                .join('')
+            : row(['<span class="empty">No clients yet</span>', '', '', '']);
+        } catch {}
+
+        try {
+          const subs = await get('/api/subscriptions');
+          document.getElementById('subs').innerHTML = subs.length
+            ? subs
+                .map((s) =>
+                  row([
+                    s.client?.name ?? '—',
+                    s.plan?.name ?? '—',
+                    money(s.plan?.amountCents, s.plan?.currency),
+                    pill(s.status),
+                  ]),
+                )
+                .join('')
+            : row(['<span class="empty">No subscriptions yet</span>', '', '', '']);
+        } catch {}
+
+        try {
+          const invoices = await get('/api/billing/invoices');
+          document.getElementById('invoices').innerHTML = invoices.length
+            ? invoices
+                .map((i) =>
+                  row([
+                    `<code>${i.number}</code>`,
+                    i.client?.name ?? '—',
+                    money(i.totalCents, i.currency),
+                    pill(i.status),
+                  ]),
+                )
+                .join('')
+            : row(['<span class="empty">No invoices yet</span>', '', '', '']);
+        } catch {}
+      }
+
+      load();
+    </script>
+  </body>
+</html>
