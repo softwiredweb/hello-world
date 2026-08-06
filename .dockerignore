@@ -1,0 +1,11 @@
+node_modules
+web/node_modules
+dist
+web/dist
+.git
+.env
+.env.*
+*.log
+npm-debug.log*
+coverage
+prisma/dev.db
